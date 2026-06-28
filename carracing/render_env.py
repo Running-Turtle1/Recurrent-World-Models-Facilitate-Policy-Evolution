@@ -3,17 +3,16 @@
 import numpy as np
 import gym
 
-from scipy.misc import imresize as resize
-from scipy.misc import toimage as toimage
 from gym.spaces.box import Box
 from gym.envs.box2d.car_racing import CarRacing
+from image_utils import resize, toimage
 
 SCREEN_X = 64
 SCREEN_Y = 64
 FACTOR = 6.25
 
 def _process_frame(frame):
-  obs = frame[0:84, :, :].astype(np.float)/255.0
+  obs = frame[0:84, :, :].astype(float)/255.0
   obs = resize(obs, (64, 64))
   obs = ((1.0 - obs) * 255).round().astype(np.uint8)
   return obs
@@ -27,23 +26,38 @@ class CarRacingWrapper(CarRacing):
     self.current_frame = None
     self.vae_frame = None
 
-  def _step(self, action):
-    obs, reward, done, _ = super(CarRacingWrapper, self)._step(action)
+  def step(self, action):
+    obs, reward, done, _ = super(CarRacingWrapper, self).step(action)
     self.current_frame = _process_frame(obs)
     return self.current_frame, reward, done, {}
 
-  def _render(self, mode='human', close=False):
+  def _step(self, action):
+    return self.step(action)
+
+  def reset(self):
+    obs = super(CarRacingWrapper, self).reset()
+    if obs.shape == (SCREEN_Y, SCREEN_X, 3):
+      self.current_frame = obs
+      return obs
+    self.current_frame = _process_frame(obs)
+    return self.current_frame
+
+  def _reset(self):
+    return self.reset()
+
+  def render(self, mode='human', close=False):
 
     if mode == "state_pixels":
-      return super(CarRacingWrapper, self)._render("state_pixels")
+      return super(CarRacingWrapper, self).render("state_pixels")
 
     img_orig = self.current_frame
 
     img_vae = self.vae_frame
 
-    img = np.concatenate((img_orig, img_vae), axis=1)
+    if img_orig is not None and img_vae is not None:
+      img = np.concatenate((img_orig, img_vae), axis=1)
 
-    img = resize(img, (int(np.round(SCREEN_Y*FACTOR)), int(np.round(SCREEN_X*FACTOR))*2))
+      img = resize(img, (int(np.round(SCREEN_Y*FACTOR)), int(np.round(SCREEN_X*FACTOR))*2))
 
     #img = img_orig
 
@@ -52,7 +66,12 @@ class CarRacingWrapper(CarRacing):
       #toimage(img, cmin=0, cmax=255).save('output/'+str(self.frame_count)+'.png')
     self.frame_count += 1
 
-    return super(CarRacingWrapper, self)._render(mode=mode, close=close)
+    if close:
+      return self.close()
+    return super(CarRacingWrapper, self).render(mode=mode)
+
+  def _render(self, mode='human', close=False):
+    return self.render(mode=mode, close=close)
 
 def make_env(env_name, seed=-1, render_mode=False):
   env = CarRacingWrapper()

@@ -1,15 +1,15 @@
 import numpy as np
 import gym
 
-from scipy.misc import imresize as resize
 from gym.spaces.box import Box
 from gym.envs.box2d.car_racing import CarRacing
+from image_utils import resize
 
 SCREEN_X = 64
 SCREEN_Y = 64
 
 def _process_frame(frame):
-  obs = frame[0:84, :, :].astype(np.float)/255.0
+  obs = frame[0:84, :, :].astype(float)/255.0
   obs = resize(obs, (64, 64))
   obs = ((1.0 - obs) * 255).round().astype(np.uint8)
   return obs
@@ -20,11 +20,23 @@ class CarRacingWrapper(CarRacing):
     self.full_episode = full_episode
     self.observation_space = Box(low=0, high=255, shape=(SCREEN_X, SCREEN_Y, 3)) # , dtype=np.uint8
 
-  def _step(self, action):
-    obs, reward, done, _ = super(CarRacingWrapper, self)._step(action)
+  def step(self, action):
+    obs, reward, done, _ = super(CarRacingWrapper, self).step(action)
     if self.full_episode:
       return _process_frame(obs), reward, False, {}
     return _process_frame(obs), reward, done, {}
+
+  def _step(self, action):
+    return self.step(action)
+
+  def reset(self):
+    obs = super(CarRacingWrapper, self).reset()
+    if obs.shape == (SCREEN_Y, SCREEN_X, 3):
+      return obs
+    return _process_frame(obs)
+
+  def _reset(self):
+    return self.reset()
 
 def make_env(env_name, seed=-1, render_mode=False, full_episode=False):
   env = CarRacingWrapper(full_episode=full_episode)

@@ -2,7 +2,46 @@ import numpy as np
 import random
 
 import json
+import os
+import shutil
 import sys
+
+def _find_existing_display():
+  x11_dir = "/tmp/.X11-unix"
+  if not os.path.isdir(x11_dir):
+    return None
+
+  for name in sorted(os.listdir(x11_dir)):
+    if name.startswith("X") and name[1:].isdigit():
+      return ":" + name[1:]
+  return None
+
+def _maybe_reexec_headless():
+  if len(sys.argv) <= 1:
+    return
+  if os.environ.get("DISPLAY") or os.environ.get("CARRACING_XVFB"):
+    return
+
+  display = _find_existing_display()
+  if display:
+    os.environ["DISPLAY"] = display
+    if not os.environ.get("XAUTHORITY"):
+      os.environ["XAUTHORITY"] = os.path.expanduser("~/.Xauthority")
+    return
+
+  xvfb_run = shutil.which("xvfb-run")
+  if xvfb_run is None:
+    print("warning: DISPLAY is not set and xvfb-run was not found; "
+          "CarRacing may fail while creating pixel observations.",
+          file=sys.stderr)
+    return
+
+  env = os.environ.copy()
+  env["CARRACING_XVFB"] = "1"
+  os.execvpe(xvfb_run, [xvfb_run, "-a", sys.executable] + sys.argv, env)
+
+if __name__ == "__main__":
+  _maybe_reexec_headless()
 
 from env import make_env
 import time
@@ -188,8 +227,6 @@ def simulate(model, train_mode=False, render_mode=True, num_episode=5, seed=-1, 
 
       if render_mode:
         model.env.render("human")
-      else:
-        model.env.render('rgb_array')
 
       z, mu, logvar = model.encode_obs(obs)
       action = model.get_action(z)
@@ -233,6 +270,8 @@ def simulate(model, train_mode=False, render_mode=True, num_episode=5, seed=-1, 
 
     if render_mode:
       print("total reward", total_reward, "timesteps", t)
+    else:
+      model.env.close()
     reward_list.append(total_reward)
     t_list.append(t)
 
@@ -260,6 +299,13 @@ def main():
     the_seed = int(sys.argv[3])
     print("seed", the_seed)
 
+  N_episode = 100
+  if render_mode:
+    N_episode = 1
+  if len(sys.argv) > 4:
+    N_episode = int(sys.argv[4])
+    print("num episode", N_episode)
+
   if (use_model):
     model = make_model()
     print('model size', model.param_count)
@@ -271,9 +317,6 @@ def main():
     model.make_env(render_mode=render_mode)
     model.init_random_model_params(stdev=np.random.rand()*0.01)
 
-  N_episode = 100
-  if render_mode:
-    N_episode = 1
   reward_list = []
   for i in range(N_episode):
     reward, steps_taken = simulate(model,

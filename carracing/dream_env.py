@@ -5,10 +5,9 @@ import gym
 import os
 import json
 
-from scipy.misc import imresize as resize
-from scipy.misc import toimage as toimage
 from gym.spaces.box import Box
 from gym.utils import seeding
+from image_utils import resize, toimage
 
 SCREEN_X = 64
 SCREEN_Y = 64
@@ -37,7 +36,7 @@ class CarRacingDream(gym.Env):
   }
 
   def __init__(self, agent):
-    self.observation_space = Box(low=-50., high=50., shape=(32)) # , dtype=np.float32
+    self.observation_space = Box(low=-50., high=50., shape=(32,)) # , dtype=np.float32
     self._seed()
     self.agent = agent
     self.vae = agent.vae
@@ -54,6 +53,9 @@ class CarRacingDream(gym.Env):
     self.np_random, seed = seeding.np_random(seed)
     return [seed]
 
+  def seed(self, seed=None):
+    return self._seed(seed)
+
   def _sample_z(self, mu, logvar):
     z = mu + np.exp(logvar/2.0) * self.np_random.randn(*logvar.shape)
     return z
@@ -66,6 +68,9 @@ class CarRacingDream(gym.Env):
     self.z = self._sample_z(init_mu, init_logvar)
     self.frame_count = 0
     return self.z
+
+  def reset(self):
+    return self._reset()
 
   def _sample_next_z(self, action):     
     s_model = self.rnn
@@ -117,6 +122,9 @@ class CarRacingDream(gym.Env):
     self.z = next_z
     return next_z, reward, done, {}
 
+  def step(self, action):
+    return self._step(action)
+
   def decode_obs(self, z):
     # decode the latent vector
     img = self.vae.decode(z.reshape(1, self.z_size)) * 255.
@@ -148,6 +156,9 @@ class CarRacingDream(gym.Env):
       if self.viewer is None:
         self.viewer = rendering.SimpleImageViewer()
       self.viewer.imshow(img)
+
+  def render(self, mode='human', close=False):
+    return self._render(mode=mode, close=close)
 
 def make_env(env_name, agent, seed=-1, render_mode=False):
   env = CarRacingDream(agent)
